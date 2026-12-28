@@ -1,22 +1,35 @@
 //! WebKitGTK setup on Linux.
 //!
-//! The compositor always runs and hands frames over in shared memory. Turning
-//! DMA-BUF off instead turns compositing off, and WebKitGTK 2.50 then leaves
-//! translucent shadows and old frames on screen (#731); distribution builds
-//! also turn it off for NVIDIA unless forced. Painting stays on the CPU and
-//! Mesa's software GL unless the user turns GPU acceleration on: on many
-//! drivers and virtual GPUs the GPU path freezes windows or leaves them blank.
+//! The compositor always runs. Turning DMA-BUF off instead turns compositing
+//! off, and WebKitGTK 2.50 then leaves translucent shadows and old frames on
+//! screen (#731); distribution builds also turn it off for NVIDIA unless
+//! forced. Painting stays on the CPU and Mesa's software GL unless the user
+//! turns GPU acceleration on: on many drivers and virtual GPUs the GPU path
+//! freezes windows or leaves them blank. Software frames are handed over in
+//! shared memory. GPU frames stay on the GPU, except on NVIDIA's driver: shared
+//! memory reads every frame back to the CPU, which caps the frame rate.
 //! Every webview also repaints whole frames: WebKitGTK 2.54 composites only
 //! the damaged regions of a frame, and the rest of the window stays blank
 //! (#650, #705).
 
-#[cfg(target_os = "linux")]
-const COMPOSITING: [&str; 2] = [
-    "WEBKIT_FORCE_DMABUF_RENDERER",
-    "WEBKIT_DMABUF_RENDERER_FORCE_SHM",
-];
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", test))]
+const COMPOSITING: &str = "WEBKIT_FORCE_DMABUF_RENDERER";
+#[cfg(any(target_os = "linux", test))]
+const SHARED_MEMORY: &str = "WEBKIT_DMABUF_RENDERER_FORCE_SHM";
+#[cfg(any(target_os = "linux", test))]
 const SOFTWARE: [&str; 2] = ["WEBKIT_SKIA_ENABLE_CPU_RENDERING", "LIBGL_ALWAYS_SOFTWARE"];
+
+#[cfg(any(target_os = "linux", test))]
+fn rendering_env(hardware: bool, nvidia: bool) -> [(&'static str, bool); 5] {
+    let shared_memory = !hardware || nvidia;
+    [
+        ("WEBKIT_DISABLE_DMABUF_RENDERER", false),
+        (COMPOSITING, true),
+        (SHARED_MEMORY, shared_memory),
+        (SOFTWARE[0], !hardware),
+        (SOFTWARE[1], !hardware),
+    ]
+}
 
 /// Applies the `hardwareRendering` preference. The preference decides, over
 /// what a previous run of the app may have left in the environment. Must run
@@ -28,16 +41,12 @@ pub fn prepare() {
             .and_then(|value| value.as_bool())
             .unwrap_or(false);
         // SAFETY: called first in `run`, before Tauri starts any thread.
-        unsafe {
-            std::env::remove_var("WEBKIT_DISABLE_DMABUF_RENDERER");
-            for name in COMPOSITING {
-                std::env::set_var(name, "1");
-            }
-            for name in SOFTWARE {
-                if hardware {
-                    std::env::remove_var(name);
-                } else {
+        for (name, on) in rendering_env(hardware, nvidia_driver()) {
+            unsafe {
+                if on {
                     std::env::set_var(name, "1");
+                } else {
+                    std::env::remove_var(name);
                 }
             }
         }
@@ -48,14 +57,27 @@ pub fn prepare() {
 #[cfg(target_os = "linux")]
 const DAMAGE_COMPOSITING: &str = "UseDamagingInformationForCompositing";
 
+/// Webview whose page covers the whole window.
+#[cfg(target_os = "linux")]
+const MAIN_WEBVIEW: &str = "main";
+
 #[cfg(target_os = "linux")]
 pub fn configure_webview<R: tauri::Runtime>(webview: &tauri::Webview<R>) {
-    let configured = webview.with_webview(|platform| {
+    let opaque = webview.label() == MAIN_WEBVIEW;
+    let configured = webview.with_webview(move |platform| {
         use webkit2gtk::{glib::object::ObjectType, WebViewExt};
-        if let Some(settings) = platform.inner().settings() {
+        let view = platform.inner();
+        if let Some(settings) = view.settings() {
             // SAFETY: the settings are alive for the call, on the GTK thread
             // that owns them.
             unsafe { features::disable(settings.as_ptr().cast(), DAMAGE_COMPOSITING) };
+        }
+        // The main page paints every pixel, so a translucent webview only
+        // costs: GTK composites each frame with alpha blending instead of an
+        // opaque copy. Keeping the GTK window itself transparent avoids
+        // filling a theme backdrop before WebKit's frame covers it.
+        if opaque {
+            view.set_background_color(&gtk::gdk::RGBA::new(0.0, 0.0, 0.0, 1.0));
         }
     });
     if let Err(error) = configured {
@@ -139,5 +161,33 @@ mod features {
             set(settings, feature, 0);
         }
         unref(list);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keeps_gpu_frames_off_shared_memory_except_for_software_or_nvidia() {
+        let lookup = |env: &[(&'static str, bool); 5], key: &str| {
+            env.iter()
+                .find_map(|(name, on)| (*name == key).then_some(*on))
+                .unwrap()
+        };
+
+        for (hardware, nvidia, expect_shm, expect_software) in [
+            (false, false, true, true),
+            (false, true, true, true),
+            (true, false, false, false),
+            (true, true, true, false),
+        ] {
+            let env = rendering_env(hardware, nvidia);
+            assert!(!lookup(&env, "WEBKIT_DISABLE_DMABUF_RENDERER"));
+            assert!(lookup(&env, COMPOSITING));
+            assert_eq!(lookup(&env, SHARED_MEMORY), expect_shm);
+            assert_eq!(lookup(&env, SOFTWARE[0]), expect_software);
+            assert_eq!(lookup(&env, SOFTWARE[1]), expect_software);
+        }
     }
 }
