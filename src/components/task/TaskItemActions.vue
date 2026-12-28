@@ -5,7 +5,6 @@ import { useI18n } from 'vue-i18n'
 import { canFinishMedia } from '@shared/utils/media'
 import { TASK_STATUS } from '@shared/constants'
 import { NIcon } from 'naive-ui'
-import MTooltip from '@/components/common/MTooltip.vue'
 import {
   PauseOutline,
   PlayOutline,
@@ -219,25 +218,21 @@ function onAction(event: string) {
     :class="{ 'task-item-actions--compact': props.density === 'compact' }"
   >
     <li v-for="action in actions" :key="action.key" class="task-item-action-slot">
-      <MTooltip>
-        <template #trigger>
-          <button
-            type="button"
-            class="task-item-action"
-            :class="{ 'task-item-action--emphasis': action.emphasis }"
-            :aria-label="action.label"
-            :disabled="action.disabled"
-            @click="onAction(action.event)"
-          >
-            <span class="task-action-visual" aria-hidden="true">
-              <Transition name="icon-swap">
-                <NIcon :key="action.event" class="task-action-icon"><component :is="action.icon" /></NIcon>
-              </Transition>
-            </span>
-          </button>
-        </template>
-        {{ action.label }}
-      </MTooltip>
+      <button
+        type="button"
+        class="task-item-action"
+        :class="{ 'task-item-action--emphasis': action.emphasis }"
+        :aria-label="action.label"
+        :data-tooltip="action.disabled ? undefined : action.label"
+        :disabled="action.disabled"
+        @click="onAction(action.event)"
+      >
+        <span class="task-action-visual" aria-hidden="true">
+          <Transition name="icon-swap">
+            <NIcon :key="action.event" class="task-action-icon"><component :is="action.icon" /></NIcon>
+          </Transition>
+        </span>
+      </button>
     </li>
   </TransitionGroup>
 </template>
@@ -263,7 +258,9 @@ function onAction(event: string) {
   color: var(--m3-outline);
   background-color: var(--task-action-bg);
   border-radius: var(--radius-full);
-  transition: all 0.2s cubic-bezier(0.2, 0, 0, 1);
+  transition:
+    border-color 0.2s cubic-bezier(0.2, 0, 0, 1),
+    background-color 0.2s cubic-bezier(0.2, 0, 0, 1);
   list-style: none;
 }
 .task-item-actions:hover {

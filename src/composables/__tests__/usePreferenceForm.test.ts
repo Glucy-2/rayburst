@@ -15,7 +15,7 @@
  * hooks fire correctly. No lifecycle warnings should be emitted.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { defineComponent, nextTick } from 'vue'
+import { defineComponent, h, KeepAlive, nextTick, ref } from 'vue'
 import { mount } from '@vue/test-utils'
 import { setActivePinia, createPinia } from 'pinia'
 
@@ -116,14 +116,83 @@ describe('usePreferenceForm', () => {
   })
 
   it('initialises form with buildForm values and isDirty=false', () => {
-    const { result, unmount } = withSetup(() => usePreferenceForm(makeOptions()))
+    const buildForm = vi.fn(() => ({
+      dir: '/downloads',
+      maxConcurrentDownloads: 6,
+      locale: 'en-US',
+    }))
+    const { result, unmount } = withSetup(() => usePreferenceForm(makeOptions({ buildForm })))
     const { form, isDirty } = result
 
+    expect(buildForm).toHaveBeenCalledTimes(1)
     expect(form.value.dir).toBe('/downloads')
     expect(form.value.maxConcurrentDownloads).toBe(6)
     expect(isDirty.value).toBe(false)
 
     unmount()
+  })
+
+  it('tracks nested object and array mutations accurately without JSON roundtrips', async () => {
+    const { result, unmount } = withSetup(() =>
+      usePreferenceForm({
+        buildForm: () => ({
+          proxy: { mode: 'direct', bypass: ['localhost'] },
+          tags: ['alpha'],
+        }),
+      }),
+    )
+    expect(result.isDirty.value).toBe(false)
+
+    result.form.value.proxy.bypass.push('127.0.0.1')
+    await nextTick()
+    expect(result.isDirty.value).toBe(true)
+
+    result.form.value.proxy.bypass.pop()
+    await nextTick()
+    expect(result.isDirty.value).toBe(false)
+
+    unmount()
+  })
+
+  it('preserves clean state and resyncs discarded changes across KeepAlive activation cycles', async () => {
+    const store = usePreferenceStore()
+    let formApi!: ReturnType<typeof usePreferenceForm<TestForm>>
+    const onResync = vi.fn()
+    const TabA = defineComponent({
+      setup() {
+        formApi = usePreferenceForm(makeOptions({ onResync }))
+        return {}
+      },
+      template: '<div class="tab-a" />',
+    })
+    const active = ref(true)
+    const Host = defineComponent({
+      setup() {
+        return () => h(KeepAlive, null, [active.value ? h(TabA) : null])
+      },
+    })
+    const wrapper = mount(Host)
+
+    formApi.form.value.dir = '/unsaved-discarded'
+    await nextTick()
+    expect(formApi.isDirty.value).toBe(true)
+    expect(store.pendingChanges).toBe(true)
+
+    // Simulate route guard discarding edits and switching away from TabA.
+    store.pendingChanges = false
+    active.value = false
+    await nextTick()
+    expect(store.saveBeforeLeave).toBeNull()
+
+    // Re-activating TabA must resync back to clean buildForm() values.
+    active.value = true
+    await nextTick()
+    expect(formApi.form.value.dir).toBe('/downloads')
+    expect(formApi.isDirty.value).toBe(false)
+    expect(onResync).toHaveBeenCalledTimes(1)
+    expect(store.saveBeforeLeave).toBe(formApi.handleSave)
+
+    wrapper.unmount()
   })
 
   it('marks isDirty=true when a form field is changed', async () => {

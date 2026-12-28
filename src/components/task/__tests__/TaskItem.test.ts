@@ -170,6 +170,33 @@ describe('TaskItem', () => {
 
     expect(full.find('.progress-left').text()).toContain('25%')
     expect(compact.get('.compact-percent').text()).toBe('25%')
+    expect(full.get('.linear-progress').classes()).toContain('linear-progress--active')
+    expect(compact.get('.linear-progress').classes()).toContain('linear-progress--active')
+  })
+
+  it('drops compositor promotion on completed, paused, and seeding progress bars', async () => {
+    const activeTask = {
+      ...createTask('/downloads/active.bin'),
+      status: 'active',
+      completedLength: '50',
+      totalLength: '100',
+    } satisfies Aria2Task
+    const wrapper = mount(TaskItem, { props: { task: activeTask } })
+    expect(wrapper.get('.linear-progress').classes()).toContain('linear-progress--active')
+
+    await wrapper.setProps({
+      task: {
+        ...activeTask,
+        completedLength: '100',
+        seeder: 'true',
+        bittorrent: { state: 'seeding', info: { name: 'archive.zip' } },
+      },
+    })
+    expect(wrapper.get('.linear-progress').classes()).not.toContain('linear-progress--active')
+
+    await wrapper.setProps({ task: { ...activeTask, status: 'complete', completedLength: '100' } })
+    expect(wrapper.get('.linear-progress').classes()).not.toContain('linear-progress--active')
+    wrapper.unmount()
   })
 
   it('keeps compact progress mounted while transfer metadata changes', async () => {

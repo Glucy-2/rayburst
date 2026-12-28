@@ -1,3 +1,7 @@
+<script lang="ts">
+const envCache = { conf: '', state: '', log: '', temp: '', gpuUnstable: null as boolean | null }
+</script>
+
 <script setup lang="ts">
 /** @fileoverview Advanced preference tab: extension API, RPC, engine, log, history, diagnostics. */
 import { ref, computed, onMounted } from 'vue'
@@ -17,6 +21,8 @@ import { appDataDir, appLogDir, join, tempDir } from '@tauri-apps/api/path'
 import { APP_LOG_LEVELS, ARIA2_LOG_LEVELS } from '@shared/constants'
 import { buildAdvancedForm, buildAdvancedSystemConfig, randomRpcPort } from '@/composables/useAdvancedPreference'
 import { generateConfigSecret } from '@shared/utils/configHydration'
+import { diffConfig, checkIsNeedRestart } from '@shared/utils/config'
+import { writeAppClipboardText } from '@shared/utils'
 import {
   NForm,
   NFormItem,
@@ -60,9 +66,6 @@ const { constraint, configFieldProps, areConfigFieldsValid } = usePreferenceNume
 const dialog = useDialog()
 const { isLinux } = usePlatform()
 
-import { diffConfig, checkIsNeedRestart } from '@shared/utils/config'
-import { writeAppClipboardText } from '@shared/utils'
-
 const appLogLevelOptions = APP_LOG_LEVELS.map((level) => ({ label: level, value: level }))
 const aria2LogLevelOptions = ARIA2_LOG_LEVELS.map((level) => ({ label: level, value: level }))
 const extensionDownloadBehaviorOptions = computed(() => [
@@ -75,10 +78,10 @@ const extensionTorrentActionOptions = computed(() => [
   { value: 'save', label: t('preferences.extension-torrent-save') },
 ])
 
-const aria2ConfPath = ref('')
-const engineStatePath = ref('')
-const logPath = ref('')
-const defaultTempPath = ref('')
+const aria2ConfPath = ref(envCache.conf)
+const engineStatePath = ref(envCache.state)
+const logPath = ref(envCache.log)
+const defaultTempPath = ref(envCache.temp)
 
 const { form, isDirty, handleSave, handleReset, resetSnapshot } = usePreferenceForm({
   buildForm,
@@ -215,34 +218,27 @@ function buildForm() {
   return buildAdvancedForm(preferenceStore.config)
 }
 
-function loadForm() {
-  Object.assign(form.value, buildForm())
-}
-
 async function loadPaths() {
-  try {
-    aria2ConfPath.value = await invoke<string>('get_engine_conf_path')
-  } catch (e) {
-    aria2ConfPath.value = ''
-    logger.debug('Advanced.loadConf', e)
-  }
-  try {
-    const dataDir = await appDataDir()
-    engineStatePath.value = await join(dataDir, 'engine', 'state')
-  } catch (e) {
-    logger.debug('Advanced.loadPaths', e)
-  }
-  try {
-    const logDir = await appLogDir()
-    logPath.value = await join(logDir, 'rayburst.log')
-  } catch (e) {
-    logger.debug('Advanced.loadLogPath', e)
-  }
-  try {
-    defaultTempPath.value = await tempDir()
-  } catch (e) {
-    logger.debug('Advanced.loadTempPath', e)
-  }
+  await Promise.all([
+    envCache.conf ||
+      invoke<string>('get_engine_conf_path')
+        .then((p) => (aria2ConfPath.value = envCache.conf = p))
+        .catch((e) => logger.debug('Advanced.loadConf', e)),
+    envCache.state ||
+      appDataDir()
+        .then((d) => join(d, 'engine', 'state'))
+        .then((p) => (engineStatePath.value = envCache.state = p))
+        .catch((e) => logger.debug('Advanced.loadPaths', e)),
+    envCache.log ||
+      appLogDir()
+        .then((d) => join(d, 'rayburst.log'))
+        .then((p) => (logPath.value = envCache.log = p))
+        .catch((e) => logger.debug('Advanced.loadLogPath', e)),
+    envCache.temp ||
+      tempDir()
+        .then((p) => (defaultTempPath.value = envCache.temp = p))
+        .catch((e) => logger.debug('Advanced.loadTempPath', e)),
+  ])
 }
 
 function onRpcPortDice() {
@@ -311,15 +307,17 @@ const {
 })
 
 /** NVIDIA's proprietary driver freezes WebKitGTK's GPU path (#795). */
-const gpuAccelerationUnstable = ref(false)
+const gpuAccelerationUnstable = ref(envCache.gpuUnstable ?? false)
 
 onMounted(async () => {
-  loadForm()
-  resetSnapshot()
-  loadPaths()
-  if (isLinux.value) {
-    gpuAccelerationUnstable.value = await invoke<boolean>('gpu_acceleration_unstable').catch(() => false)
-  }
+  await Promise.all([
+    loadPaths(),
+    isLinux.value && envCache.gpuUnstable === null
+      ? invoke<boolean>('gpu_acceleration_unstable')
+          .then((v) => (gpuAccelerationUnstable.value = envCache.gpuUnstable = v))
+          .catch((e) => logger.debug('Advanced.gpuUnstable', e))
+      : null,
+  ])
 })
 </script>
 

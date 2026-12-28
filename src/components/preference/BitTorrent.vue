@@ -201,7 +201,7 @@ function confirmBtPeerSafeLimit(f: Record<string, unknown>): Promise<boolean> {
   })
 }
 
-const { form, isDirty, handleSave, handleReset, resetSnapshot, commitInstant } = usePreferenceForm({
+const { form, isDirty, handleSave, handleReset, commitInstant } = usePreferenceForm({
   buildForm,
   buildSystemConfig: buildBtSystemConfig,
   transformForStore: transformBtForStore,
@@ -408,8 +408,6 @@ function onAddCustomTracker() {
 }
 
 onMounted(() => {
-  Object.assign(form.value, buildForm())
-  resetSnapshot()
   void loadBlocklistStatus()
 })
 </script>

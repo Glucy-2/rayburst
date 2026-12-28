@@ -7,12 +7,15 @@ the backtrace) come from WebKitGTK's GPU path on particular driver, compositor
 and WebKitGTK version combinations. Downloads keep working while the window
 misbehaves.
 
-Rayburst keeps WebKitGTK's compositor on and hands frames over in shared
-memory: without compositing, WebKitGTK 2.50 leaves translucent shadows and old
-frames on screen. By default it paints on the CPU with Mesa's software GL, away
-from the GPU drivers that cause most of these problems. WebKitGTK 2.54 repaints
-only the changed parts of a frame, which left windows partly drawn; Rayburst has
-it repaint every frame in full.
+Rayburst keeps WebKitGTK's compositor on: without compositing, WebKitGTK 2.50
+leaves translucent shadows and old frames on screen. By default it paints on the
+CPU with Mesa's software GL, away from the GPU drivers that cause most of these
+problems, and hands frames over in shared memory. With GPU acceleration on,
+frames stay on the graphics card, except on NVIDIA's proprietary driver. The
+main window's page is opaque on Linux, so GTK copies each frame instead of
+blending it with the window behind. WebKitGTK 2.54 repaints only the changed
+parts of a frame, which left windows partly drawn; Rayburst has it repaint
+every frame in full.
 
 Try these in order, restarting Rayburst after each:
 
@@ -37,8 +40,8 @@ of `webkit2gtk4.1`), the GPU and driver, the session type
 The native regression probe in `scripts/diagnostics/webkit-transparent-repaint.c`
 checks shadow alpha and empty hidden frames across 20 show/hide cycles. Its header
 contains the build command. Run it with Rayburst's default environment, optionally
-under `xvfb-run -a` for an isolated display; leave out the last two variables to
-test the GPU path:
+under `xvfb-run -a` for an isolated display; leave out the last three variables to
+test the GPU path (the last two on NVIDIA's proprietary driver):
 
 ```bash
 WEBKIT_FORCE_DMABUF_RENDERER=1 WEBKIT_DMABUF_RENDERER_FORCE_SHM=1 WEBKIT_SKIA_ENABLE_CPU_RENDERING=1 LIBGL_ALWAYS_SOFTWARE=1 /tmp/rayburst-webkit-repaint

@@ -5,9 +5,11 @@
  * and repaints the list on every frame of its transition, and an endless
  * sweep keeps doing so for every active download (#799).
  *
- * Track and fill stay composited for good. A fill promoted only while it
- * moves is drawn at the row's unrounded offset, a pixel off the track it sits
- * in, so the bar flickered with every update on WebKitGTK (#813).
+ * While `active` is true, track and fill stay continuously composited so a
+ * moving fill never promotes/demotes between snapshots, which otherwise drew
+ * at the row's unrounded offset and flickered by 1 px on WebKitGTK (#813).
+ * Idle, completed, paused, and seeding bars omit `will-change: transform` so
+ * static rows paint flat into their card without permanent 4K GPU layers.
  */
 import { computed } from 'vue'
 
@@ -17,8 +19,10 @@ const props = withDefaults(
     percentage: number
     color?: string
     height?: number
+    /** Keep track and fill promoted on the compositor while progress is actively moving. */
+    active?: boolean
   }>(),
-  { color: 'var(--m3-primary)', height: 6 },
+  { color: 'var(--m3-primary)', height: 6, active: false },
 )
 
 const ratio = computed(() => Math.min(Math.max(props.percentage, 0), 100) / 100)
@@ -27,6 +31,7 @@ const ratio = computed(() => Math.min(Math.max(props.percentage, 0), 100) / 100)
 <template>
   <div
     class="linear-progress"
+    :class="{ 'linear-progress--active': active }"
     role="progressbar"
     aria-valuemin="0"
     aria-valuemax="100"
@@ -45,12 +50,17 @@ const ratio = computed(() => Math.min(Math.max(props.percentage, 0), 100) / 100)
   background: var(--m3-outline-variant);
   contain: strict;
   width: 100%;
+}
+.linear-progress--active {
   will-change: transform;
 }
 .linear-progress__fill {
   position: absolute;
   inset: 0;
   transform-origin: 0 50%;
+  transition: background-color var(--task-motion-state) var(--task-motion-ease);
+}
+.linear-progress--active .linear-progress__fill {
   will-change: transform;
   transition:
     transform var(--task-motion-progress) var(--task-motion-ease),

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** @fileoverview Network preference tab: proxy, ports, user-agent, timeouts, file allocation. */
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import { useI18n } from 'vue-i18n'
 import { usePreferenceStore } from '@/stores/preference'
@@ -86,7 +86,7 @@ function buildForm() {
   return buildNetworkForm(preferenceStore.config)
 }
 
-const { form, isDirty, handleSave, handleReset, resetSnapshot, commitInstant } = usePreferenceForm({
+const { form, isDirty, handleSave, handleReset, commitInstant } = usePreferenceForm({
   buildForm,
   buildSystemConfig: buildNetworkSystemConfig,
   transformForStore: transformNetworkForStore,
@@ -143,11 +143,6 @@ async function handleUserAgentManagerSave(payload: {
 function handleProxySwitch(value: boolean) {
   form.value.proxy.mode = proxySwitchValueToMode(value, form.value.proxy.server)
 }
-
-onMounted(() => {
-  Object.assign(form.value, buildForm())
-  resetSnapshot()
-})
 </script>
 
 <template>

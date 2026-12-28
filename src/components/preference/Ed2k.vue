@@ -118,7 +118,7 @@ function buildForm() {
   return buildEd2kForm(preferenceStore.config)
 }
 
-const { form, isDirty, handleSave, handleReset, resetSnapshot } = usePreferenceForm({
+const { form, isDirty, handleSave, handleReset } = usePreferenceForm({
   buildForm,
   buildSystemConfig: buildEd2kSystemConfig,
   transformForStore: transformEd2kForStore,
@@ -275,8 +275,6 @@ const resultColumns = computed(() => [
 ])
 
 onMounted(() => {
-  Object.assign(form.value, buildForm())
-  resetSnapshot()
   void refreshBootstrapStatus()
 })
 </script>

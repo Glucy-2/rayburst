@@ -1,5 +1,7 @@
 /* ── Preference Layout ─────────────────────────────────────────────── */
 .preference-form-wrapper {
+  --scroll-fade: 24px;
+  position: relative;
   height: 100%;
   min-width: 0;
   display: flex;
@@ -8,15 +10,25 @@
 }
 
 /* Settings fade out above the action bar, so a row cut by the window's edge
-   reads as more to scroll to rather than as clipped text (#723). The last form
-   ends with room for the fade, so nothing stays faded at the bottom. */
+   reads as more to scroll to rather than as clipped text (#723). A 24 px bottom
+   gradient overlay avoids allocating a full-pane 4K mask-image offscreen buffer
+   during scrolling and tab transitions while leaving the 6 px scrollbar clear. */
+.preference-form-wrapper::after {
+  content: '';
+  position: absolute;
+  inset-inline: 0 6px;
+  bottom: 0;
+  height: var(--scroll-fade);
+  background: linear-gradient(to bottom, transparent, var(--main-bg));
+  pointer-events: none;
+  z-index: 1;
+}
+
 .preference-form-scroll {
-  --scroll-fade: 24px;
   flex: 1;
   min-width: 0;
   min-height: 0;
   overflow: auto;
-  mask-image: linear-gradient(to bottom, #000 calc(100% - var(--scroll-fade)), transparent);
 }
 
 .preference-form-scroll > form.form-preference:last-of-type {
