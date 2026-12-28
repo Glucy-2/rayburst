@@ -17,12 +17,14 @@
 }
 
 .fade-enter-active {
+  will-change: opacity, transform;
   transition:
     opacity 0.2s cubic-bezier(0.2, 0, 0, 1),
     transform 0.2s cubic-bezier(0.2, 0, 0, 1);
 }
 
 .fade-leave-active {
+  will-change: opacity, transform;
   transition:
     opacity 0.15s cubic-bezier(0.3, 0, 0.8, 0.15),
     transform 0.15s cubic-bezier(0.3, 0, 0.8, 0.15);

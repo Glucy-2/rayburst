@@ -1,5 +1,15 @@
 /** The layout owns the footer; the active form owns its commands. */
-import { inject, provide, shallowRef, onMounted, onScopeDispose, type InjectionKey, type ShallowRef } from 'vue'
+import {
+  inject,
+  provide,
+  shallowRef,
+  onActivated,
+  onDeactivated,
+  onMounted,
+  onScopeDispose,
+  type InjectionKey,
+  type ShallowRef,
+} from 'vue'
 
 interface PreferenceActions {
   readonly routeName: string
@@ -19,10 +29,14 @@ export function providePreferenceActions() {
 export function registerPreferenceActions(actions: PreferenceActions) {
   const owner = inject(key)
   if (!owner) throw new Error('Preference actions require the application layout')
-  onMounted(() => {
+  const activate = () => {
     owner.value = actions
-  })
-  onScopeDispose(() => {
+  }
+  const deactivate = () => {
     if (owner.value === actions) owner.value = null
-  })
+  }
+  onMounted(activate)
+  onActivated(activate)
+  onDeactivated(deactivate)
+  onScopeDispose(deactivate)
 }

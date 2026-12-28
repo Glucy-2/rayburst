@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** Route-backed preference tabs retain the shared unsaved-change guard. */
-import { computed } from 'vue'
+import { computed, onBeforeUnmount, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { NTabs, NTab } from 'naive-ui'
@@ -13,6 +13,28 @@ const selectedTab = computed(() => String(route.name ?? 'preference-general'))
 function navigate(name: string) {
   void router.push({ name })
 }
+
+let preloadTimer: ReturnType<typeof setTimeout> | null = null
+onMounted(() => {
+  // Pre-warm lazy preference tab chunks after the entrance transition settles.
+  preloadTimer = setTimeout(() => {
+    preloadTimer = null
+    void Promise.allSettled([
+      import('@/components/preference/General.vue'),
+      import('@/components/preference/Downloads.vue'),
+      import('@/components/preference/BitTorrent.vue'),
+      import('@/components/preference/Ed2k.vue'),
+      import('@/components/preference/Network.vue'),
+      import('@/components/preference/Advanced.vue'),
+    ])
+  }, 240)
+})
+onBeforeUnmount(() => {
+  if (preloadTimer !== null) {
+    clearTimeout(preloadTimer)
+    preloadTimer = null
+  }
+})
 </script>
 
 <template>
@@ -25,7 +47,9 @@ function navigate(name: string) {
     <div class="panel-body">
       <router-view v-slot="{ Component, route: innerRoute }">
         <Transition name="fade" mode="out-in">
-          <component :is="Component" :key="innerRoute.path" />
+          <KeepAlive>
+            <component :is="Component" :key="innerRoute.path" />
+          </KeepAlive>
         </Transition>
       </router-view>
     </div>

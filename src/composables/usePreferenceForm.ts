@@ -5,7 +5,17 @@
  * Eliminates duplicated boilerplate across preference sub-route components and
  * fixes the silent-discard bug when switching between Basic ↔ Advanced tabs.
  */
-import { ref, computed, onMounted, onUnmounted, watchSyncEffect, type Ref } from 'vue'
+import {
+  ref,
+  computed,
+  onActivated,
+  onDeactivated,
+  onMounted,
+  onUnmounted,
+  toRaw,
+  watchSyncEffect,
+  type Ref,
+} from 'vue'
 import { useI18n } from 'vue-i18n'
 import { isEqual } from 'lodash-es'
 import { invoke } from '@tauri-apps/api/core'
@@ -62,6 +72,28 @@ export interface UsePreferenceFormOptions<T extends Record<string, unknown>> {
    * `preferenceStore.updateAndSave`. Defaults to spreading the form as-is.
    */
   transformForStore?: (form: T) => Partial<AppConfig>
+
+  /**
+   * Optional callback invoked when a kept-alive tab resyncs its form state
+   * upon re-activation (e.g. after discarding edits or external config import).
+   */
+  onResync?: (form: T) => void
+}
+
+/** Deep-clones plain form snapshots while unwrapping Vue reactive proxies without JSON roundtrips. */
+function cloneSnapshot<T>(value: T): T {
+  const raw = toRaw(value)
+  if (Array.isArray(raw)) {
+    return raw.map((item) => cloneSnapshot(item)) as T
+  }
+  if (raw !== null && typeof raw === 'object') {
+    const copy: Record<string, unknown> = {}
+    for (const [key, entry] of Object.entries(raw as Record<string, unknown>)) {
+      copy[key] = cloneSnapshot(entry)
+    }
+    return copy as T
+  }
+  return raw
 }
 
 /**
@@ -78,15 +110,20 @@ export function usePreferenceForm<T extends Record<string, unknown>>(options: Us
 
   // ── Reactive State ──────────────────────────────────────────────────
 
-  const form: Ref<T> = ref(options.buildForm()) as Ref<T>
-  const savedSnapshot: Ref<T> = ref(JSON.parse(JSON.stringify(options.buildForm()))) as Ref<T>
+  const initialForm = options.buildForm()
+  const form: Ref<T> = ref(initialForm) as Ref<T>
+  const savedSnapshot: Ref<T> = ref(cloneSnapshot(initialForm)) as Ref<T>
+  const isActive = ref(true)
+  let wasDeactivated = false
 
-  const isDirty = computed(() => !isEqual(JSON.parse(JSON.stringify(form.value)), savedSnapshot.value))
+  const isDirty = computed(() => !isEqual(form.value, savedSnapshot.value))
 
   // ── Store Synchronization ───────────────────────────────────────────
 
   watchSyncEffect(() => {
-    preferenceStore.pendingChanges = isDirty.value
+    if (isActive.value) {
+      preferenceStore.pendingChanges = isDirty.value
+    }
   })
 
   // ── Save & Reset ────────────────────────────────────────────────────
@@ -120,7 +157,7 @@ export function usePreferenceForm<T extends Record<string, unknown>>(options: Us
       return
     }
     const systemConfig = options.buildSystemConfig?.(form.value as T) ?? {}
-    const savedForm = JSON.parse(JSON.stringify(form.value)) as T
+    const savedForm = cloneSnapshot(form.value) as T
     const hotConfig = filterHotReloadableKeys(systemConfig)
     const previousHotConfig = filterHotReloadableKeys(previousSystemConfig)
     const changedHotConfig = Object.fromEntries(
@@ -190,7 +227,7 @@ export function usePreferenceForm<T extends Record<string, unknown>>(options: Us
       }
       if (!rollbackFailed) {
         Object.assign(form.value, options.buildForm())
-        savedSnapshot.value = JSON.parse(JSON.stringify(form.value)) as T
+        savedSnapshot.value = cloneSnapshot(form.value) as T
       }
       message.error(
         saveFeedback
@@ -206,7 +243,7 @@ export function usePreferenceForm<T extends Record<string, unknown>>(options: Us
     // Moving this earlier would clear the dirty flag prematurely,
     // causing route-leave guards to skip if an async save fails.
     Object.assign(form.value, options.buildForm())
-    savedSnapshot.value = JSON.parse(JSON.stringify(form.value)) as T
+    savedSnapshot.value = cloneSnapshot(form.value) as T
 
     if (saveFeedback) message.success(saveFeedback.success)
     message.success(t('preferences.save-success-message'))
@@ -215,7 +252,7 @@ export function usePreferenceForm<T extends Record<string, unknown>>(options: Us
   function handleReset(): void {
     const hadChanges = isDirty.value
     Object.assign(form.value as Record<string, unknown>, options.buildForm())
-    savedSnapshot.value = JSON.parse(JSON.stringify(form.value)) as T
+    savedSnapshot.value = cloneSnapshot(form.value) as T
     if (hadChanges) {
       message.success(t('preferences.changes-restored'))
     }
@@ -223,7 +260,7 @@ export function usePreferenceForm<T extends Record<string, unknown>>(options: Us
 
   /** Marks the current form state as the saved baseline (clears dirty flag). */
   function resetSnapshot(): void {
-    savedSnapshot.value = JSON.parse(JSON.stringify(form.value)) as T
+    savedSnapshot.value = cloneSnapshot(form.value) as T
   }
 
   /**
@@ -232,7 +269,7 @@ export function usePreferenceForm<T extends Record<string, unknown>>(options: Us
    * radio) but other unsaved edits must retain their dirty state.
    */
   function patchSnapshot(patch: Partial<T>): void {
-    savedSnapshot.value = { ...savedSnapshot.value, ...patch } as T
+    savedSnapshot.value = { ...savedSnapshot.value, ...cloneSnapshot(patch) } as T
   }
 
   /**
@@ -243,11 +280,11 @@ export function usePreferenceForm<T extends Record<string, unknown>>(options: Us
    */
   async function commitInstant(patch: Partial<T>, save: () => Promise<boolean>): Promise<boolean> {
     const keys = Object.keys(patch) as (keyof T)[]
-    const pick = (source: T) => JSON.parse(JSON.stringify(Object.fromEntries(keys.map((key) => [key, source[key]]))))
+    const pick = (source: T) => cloneSnapshot(Object.fromEntries(keys.map((key) => [key, source[key]])))
     const previousForm = pick(form.value) as Partial<T>
     const previousSnapshot = pick(savedSnapshot.value) as Partial<T>
     Object.assign(form.value, patch)
-    patchSnapshot(JSON.parse(JSON.stringify(patch)) as Partial<T>)
+    patchSnapshot(patch)
     const saved = await save()
     if (!saved) {
       Object.assign(form.value, previousForm)
@@ -259,15 +296,42 @@ export function usePreferenceForm<T extends Record<string, unknown>>(options: Us
   // ── Lifecycle ───────────────────────────────────────────────────────
 
   onMounted(() => {
+    isActive.value = true
     preferenceStore.saveBeforeLeave = handleSave
   })
 
+  onActivated(() => {
+    if (wasDeactivated) {
+      wasDeactivated = false
+      const fresh = options.buildForm()
+      if (!isEqual(form.value, fresh)) {
+        Object.assign(form.value as Record<string, unknown>, fresh)
+        savedSnapshot.value = cloneSnapshot(fresh)
+        options.onResync?.(form.value)
+      }
+    }
+    isActive.value = true
+    preferenceStore.saveBeforeLeave = handleSave
+    preferenceStore.pendingChanges = isDirty.value
+  })
+
+  onDeactivated(() => {
+    wasDeactivated = true
+    isActive.value = false
+    if (preferenceStore.saveBeforeLeave === handleSave) {
+      preferenceStore.saveBeforeLeave = null
+    }
+  })
+
   onUnmounted(() => {
+    isActive.value = false
     // Only clear the callback — do NOT reset pendingChanges here.
     // The route guard is responsible for clearing pendingChanges when the
     // user confirms navigation. Resetting here would silently discard
     // unsaved changes when switching between Basic ↔ Advanced tabs.
-    preferenceStore.saveBeforeLeave = null
+    if (preferenceStore.saveBeforeLeave === handleSave) {
+      preferenceStore.saveBeforeLeave = null
+    }
   })
 
   return {

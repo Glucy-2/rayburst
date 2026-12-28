@@ -1,3 +1,7 @@
+<script lang="ts">
+const sysCache = { arch: '', osVersion: '', appVersion: '', aria2Version: '', locale: '' }
+</script>
+
 <script setup lang="ts">
 /**
  * @fileoverview General preference tab: system info, language, how downloads arrive (browser
@@ -61,11 +65,11 @@ const message = useAppMessage()
 const { isMac, isLinux, isWindows, platformLabel, archLabel: getArchLabel } = usePlatform()
 
 // ─── System info card ────────────────────────────────────────────────
-const sysArch = ref('')
-const sysOsVersion = ref('')
-const sysAppVersion = ref('')
-const sysAria2Version = ref('')
-const detectedLocaleCode = ref('en-US')
+const sysArch = ref(sysCache.arch)
+const sysOsVersion = ref(sysCache.osVersion)
+const sysAppVersion = ref(sysCache.appVersion)
+const sysAria2Version = ref(sysCache.aria2Version)
+const detectedLocaleCode = ref(sysCache.locale || 'en-US')
 const archLabelDisplay = computed(() => getArchLabel(sysArch.value))
 
 async function copyVersionToClipboard(text: string, label: string) {
@@ -93,7 +97,7 @@ function buildForm() {
 
 const offerFloatWindowRelaunch = useFloatWindowRelaunch()
 
-const { form, isDirty, handleSave, handleReset, patchSnapshot, resetSnapshot, commitInstant } = usePreferenceForm({
+const { form, isDirty, handleSave, handleReset, patchSnapshot, commitInstant } = usePreferenceForm({
   buildForm,
   transformForStore: transformGeneralForStore,
   afterSave: async (f, prevConfig) => {
@@ -307,34 +311,37 @@ function handleCheckUpdate() {
 const engineStore = useEngineStore()
 
 onMounted(async () => {
-  try {
-    sysArch.value = osArch()
-  } catch (e) {
-    logger.debug('General.arch', e)
+  if (!sysCache.arch) {
+    try {
+      sysArch.value = sysCache.arch = osArch()
+    } catch (e) {
+      logger.debug('General.arch', e)
+    }
   }
-  try {
-    sysOsVersion.value = osVersion()
-  } catch (e) {
-    logger.debug('General.osVersion', e)
+  if (!sysCache.osVersion) {
+    try {
+      sysOsVersion.value = sysCache.osVersion = osVersion()
+    } catch (e) {
+      logger.debug('General.osVersion', e)
+    }
   }
-  try {
-    sysAppVersion.value = await getAppVersion()
-  } catch (e) {
-    logger.debug('General.appVersion', e)
-  }
-  try {
-    const info = await getAria2Version()
-    sysAria2Version.value = info.version
-  } catch (e) {
-    logger.debug('General.aria2Version', e)
-  }
-  try {
-    const raw = (await getLocale()) || 'en-US'
-    detectedLocaleCode.value = resolveSystemLocale(raw, SUPPORTED_LOCALES)
-  } catch (e) {
-    logger.debug('General.detectLocale', e)
-  }
-  resetSnapshot()
+  await Promise.all([
+    sysCache.appVersion ||
+      getAppVersion()
+        .then((v) => (sysAppVersion.value = sysCache.appVersion = v))
+        .catch((e) => logger.debug('General.appVersion', e)),
+    sysCache.aria2Version ||
+      getAria2Version()
+        .then(({ version }) => (sysAria2Version.value = sysCache.aria2Version = version))
+        .catch((e) => logger.debug('General.aria2Version', e)),
+    sysCache.locale ||
+      getLocale()
+        .then(
+          (raw) =>
+            (detectedLocaleCode.value = sysCache.locale = resolveSystemLocale(raw || 'en-US', SUPPORTED_LOCALES)),
+        )
+        .catch((e) => logger.debug('General.detectLocale', e)),
+  ])
 })
 </script>
 

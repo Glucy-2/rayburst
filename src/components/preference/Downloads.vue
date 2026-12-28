@@ -83,7 +83,14 @@ function buildForm() {
   return buildDownloadsForm(preferenceStore.config, defaultDownloadDir.value)
 }
 
-const { form, isDirty, handleSave, handleReset, resetSnapshot, commitInstant } = usePreferenceForm({
+const {
+  form,
+  isDirty,
+  handleSave,
+  handleReset: resetForm,
+  patchSnapshot,
+  commitInstant,
+} = usePreferenceForm({
   buildForm,
   buildSystemConfig: buildDownloadsSystemConfig,
   transformForStore: transformDownloadsForStore,
@@ -99,13 +106,25 @@ const { form, isDirty, handleSave, handleReset, resetSnapshot, commitInstant } =
   afterSave: (f) => {
     recordDownloadsDirectory(f, preferenceStore.recordHistoryDirectory)
   },
+  onResync: () => {
+    syncDerivedControls()
+  },
 })
 
 // ── Speed limit ─────────────────────────────────────────────────────
-const uploadSpeedValue = ref(0)
-const uploadUnit = ref('K')
-const downloadSpeedValue = ref(0)
-const downloadUnit = ref('K')
+function parseSpeedLimit(value: unknown) {
+  const str = String(value || '0')
+  const num = parseInt(str, 10) || 0
+  const unit = extractSpeedUnit(str) || 'K'
+  return { num, unit }
+}
+
+const initialUl = parseSpeedLimit(form.value.maxOverallUploadLimit)
+const initialDl = parseSpeedLimit(form.value.maxOverallDownloadLimit)
+const uploadSpeedValue = ref(initialUl.num)
+const uploadUnit = ref(initialUl.unit)
+const downloadSpeedValue = ref(initialDl.num)
+const downloadUnit = ref(initialDl.unit)
 const speedUnitOptions = computed(speedUnits)
 
 const timeOptions = (() => {
@@ -144,7 +163,9 @@ const completedRecordRetentionOptions = computed(() => [
   { label: t('preferences.completed-record-retention-1-year'), value: 365 },
   { label: t('preferences.completed-record-retention-custom'), value: -1 },
 ])
-const completedRecordRetentionMode = ref(0)
+const completedRecordRetentionMode = ref(
+  getCompletedRecordRetentionSelectValue(Number(form.value.completedRecordRetentionDays)),
+)
 const completedRecordRetentionSelectValue = computed<number>({
   get: () => (form.value.removeCompletedRecords ? REMOVE_ON_COMPLETION : completedRecordRetentionMode.value),
   set: (value) => {
@@ -171,13 +192,6 @@ const numericFieldsValid = computed(
     (completedRecordRetentionSelectValue.value !== -1 ||
       !fieldProps(form.value.completedRecordRetentionDays, { min: 1, max: 3650, integer: true }).validationStatus),
 )
-
-function parseSpeedLimit(value: unknown) {
-  const str = String(value || '0')
-  const num = parseInt(str, 10) || 0
-  const unit = extractSpeedUnit(str) || 'K'
-  return { num, unit }
-}
 
 function buildSpeedLimit(value: number, unit: string): string {
   return value > 0 ? `${value}${unit}` : '0'
@@ -254,8 +268,7 @@ async function handleScheduleToggle(enabled: boolean) {
   }
 }
 
-function loadForm() {
-  Object.assign(form.value, buildForm())
+function syncDerivedControls() {
   completedRecordRetentionMode.value = getCompletedRecordRetentionSelectValue(
     Number(form.value.completedRecordRetentionDays),
   )
@@ -267,16 +280,23 @@ function loadForm() {
   downloadUnit.value = dl.unit
 }
 
+function handleReset() {
+  resetForm()
+  syncDerivedControls()
+}
+
 onMounted(async () => {
   try {
     const resolvedDir = await resolveUserVisibleDownloadDir({ configuredDir: preferenceStore.config.dir })
     defaultDownloadDir.value = resolvedDir.path
     logger.info('Downloads.downloadDir', `resolved source=${resolvedDir.source} fallback=${resolvedDir.usedFallback}`)
+    if (!preferenceStore.config.dir && !isDirty.value && form.value.dir !== resolvedDir.path) {
+      form.value.dir = resolvedDir.path
+      patchSnapshot({ dir: resolvedDir.path })
+    }
   } catch (e) {
     logger.debug('Downloads.downloadDir', e)
   }
-  loadForm()
-  resetSnapshot()
 })
 </script>
 
