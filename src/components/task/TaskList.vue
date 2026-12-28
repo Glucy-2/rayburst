@@ -2,8 +2,10 @@
 /** @fileoverview Scrollable task list container with SortableJS drag ordering and Vue list transitions. */
 import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import Sortable from 'sortablejs'
+import { NTooltip } from 'naive-ui'
 import { useTaskStore } from '@/stores/task'
 import { usePreferenceStore } from '@/stores/preference'
+import { useDelegatedTooltip } from '@/composables/useDelegatedTooltip'
 import { useReducedMotion } from '@/composables/useReducedMotion'
 import { logger } from '@shared/logger'
 import TaskItem from './TaskItem.vue'
@@ -49,6 +51,10 @@ const taskList = computed(() => {
 const listRef = ref<ListRefTarget>(null)
 const sorting = ref(false)
 const containerTransitioning = ref(false)
+const { tooltipShow, tooltipText, tooltipX, tooltipY, tooltipPlacement, hideTooltip, tooltipHostHandlers } =
+  useDelegatedTooltip({
+    disabled: () => sorting.value || containerTransitioning.value,
+  })
 let lastFloatingRect: DOMRect | null = null
 let floatingRectFrame = 0
 let sortable: Sortable | null = null
@@ -141,6 +147,7 @@ function animateDropSettle(event: SortableEvent | undefined): Promise<void> {
 }
 
 watch([taskPage, pageSize, pageTransitionKey], () => {
+  hideTooltip()
   dragOrder.value = null
   sorting.value = false
   stopFloatingRectTracking()
@@ -174,6 +181,7 @@ const sortableOptions: SortableOptions = {
   fallbackTolerance: 3,
   preventOnFilter: false,
   onStart: () => {
+    hideTooltip()
     dragOrder.value = taskStore.taskList.map((task) => task.gid)
     sorting.value = true
     if (!reduceMotion.value) startFloatingRectTracking()
@@ -228,6 +236,7 @@ function mountSortable() {
 }
 
 function handlePageSwapBeforeLeave() {
+  hideTooltip()
   containerTransitioning.value = true
   destroySortable()
 }
@@ -279,7 +288,7 @@ function handleCardBeforeLeave(element: Element) {
 </script>
 
 <template>
-  <div class="task-list">
+  <div class="task-list" v-on="tooltipHostHandlers">
     <Transition
       name="task-page-swap"
       mode="out-in"
@@ -326,6 +335,9 @@ function handleCardBeforeLeave(element: Element) {
         </div>
       </TransitionGroup>
     </Transition>
+    <NTooltip trigger="manual" :show="tooltipShow" :x="tooltipX" :y="tooltipY" :placement="tooltipPlacement">
+      {{ tooltipText }}
+    </NTooltip>
   </div>
 </template>
 

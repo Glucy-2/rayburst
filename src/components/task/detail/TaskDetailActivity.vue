@@ -4,7 +4,14 @@ import { useI18n } from 'vue-i18n'
 import { NDescriptions, NDescriptionsItem } from 'naive-ui'
 import LinearProgress from '@/components/common/LinearProgress.vue'
 import { TASK_STATUS } from '@shared/constants'
-import { bytesToSize, calcProgress, getTaskCompletedLength, timeFormat, timeRemaining } from '@shared/utils'
+import {
+  bytesToSize,
+  calcProgress,
+  checkTaskIsSharing,
+  getTaskCompletedLength,
+  timeFormat,
+  timeRemaining,
+} from '@shared/utils'
 import type { Aria2Task } from '@shared/types'
 import type { TaskTransferSummary } from '@/composables/useTaskDetailSummary'
 import TaskGraphic from '../TaskGraphic.vue'
@@ -16,6 +23,7 @@ const props = defineProps<{
 
 const { t } = useI18n()
 const isActive = computed(() => props.task?.status === TASK_STATUS.ACTIVE)
+const isProgressMoving = computed(() => isActive.value && Boolean(props.task && !checkTaskIsSharing(props.task)))
 const completedLengthValue = computed(() => (props.task ? getTaskCompletedLength(props.task) : 0))
 const percent = computed(() => (props.task ? calcProgress(props.task.totalLength, completedLengthValue.value) : 0))
 const remaining = computed(() => {
@@ -42,7 +50,7 @@ const remainingText = computed(() => {
     <NDescriptions :column="1" label-placement="left" bordered size="small">
       <NDescriptionsItem :label="t('task.task-progress-info') || 'Progress'">
         <div class="progress-row">
-          <LinearProgress :percentage="percent" :height="10" />
+          <LinearProgress :percentage="percent" :height="10" :active="isProgressMoving" />
           <span class="progress-pct">{{ percent }}%</span>
         </div>
       </NDescriptionsItem>

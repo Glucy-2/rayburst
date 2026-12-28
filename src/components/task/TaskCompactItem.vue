@@ -5,7 +5,7 @@ import { useI18n } from 'vue-i18n'
 import { TASK_STATUS } from '@shared/constants'
 import { NEllipsis, NIcon } from 'naive-ui'
 import LinearProgress from '@/components/common/LinearProgress.vue'
-import MTooltip, { TOOLTIP_DEFAULTS } from '@/components/common/MTooltip.vue'
+import { TOOLTIP_DEFAULTS } from '@/components/common/MTooltip.vue'
 import { ArrowDownOutline, ArrowUpOutline, AlertCircleOutline, RadioOutline, TimeOutline } from '@vicons/ionicons5'
 import { useTaskCardModel } from '@/composables/useTaskCardModel'
 import { canOpenTaskContent, dragTaskContent } from '@/composables/useTaskContentOpen'
@@ -104,14 +104,9 @@ const compactStatus = computed<{ label: string; tone: string; icon: Component } 
     <TaskDragHandle class="compact-drag-rail" />
     <div class="compact-body" :draggable="contentDraggable" @dragstart="dragTaskContent(task, $event)">
       <div class="compact-header">
-        <MTooltip placement="bottom-start">
-          <template #trigger>
-            <div class="compact-name">
-              <TaskTextTransition :value="taskFullName">{{ taskFullName }}</TaskTextTransition>
-            </div>
-          </template>
-          {{ taskFullName }}
-        </MTooltip>
+        <div class="compact-name" :data-tooltip="taskFullName" data-tooltip-placement="bottom-start">
+          <TaskTextTransition :value="taskFullName">{{ taskFullName }}</TaskTextTransition>
+        </div>
         <TaskItemActions
           :task="task"
           :file-missing="fileMissing"
@@ -139,6 +134,7 @@ const compactStatus = computed<{ label: string; tone: string; icon: Component } 
           :percentage="percent"
           :color="progressColor"
           :height="5"
+          :active="isActive && !isSharing"
         />
         <span v-if="!indeterminate" class="compact-percent">{{ indeterminate ? '—' : `${percent}%` }}</span>
         <div class="compact-meta">
@@ -181,6 +177,7 @@ const compactStatus = computed<{ label: string; tone: string; icon: Component } 
   border-left: 3px solid var(--m3-outline-variant);
   border-radius: var(--radius-sm);
   overflow: hidden;
+  contain: layout style paint;
   transition: border-color 0.2s cubic-bezier(0.2, 0, 0, 1);
 }
 .task-compact-item::before {
@@ -190,14 +187,21 @@ const compactStatus = computed<{ label: string; tone: string; icon: Component } 
   border-radius: inherit;
   background: linear-gradient(90deg, color-mix(in srgb, var(--m3-success) 6%, transparent) 0%, transparent 40%);
   opacity: 0;
+  visibility: hidden;
   pointer-events: none;
-  transition: opacity var(--task-motion-state) var(--task-motion-ease);
+  transition:
+    opacity var(--task-motion-state) var(--task-motion-ease),
+    visibility 0s linear var(--task-motion-state);
 }
 .task-compact-item.is-sharing {
   border-left-color: var(--m3-success);
 }
 .task-compact-item.is-sharing::before {
   opacity: 1;
+  visibility: visible;
+  transition:
+    opacity var(--task-motion-state) var(--task-motion-ease),
+    visibility 0s;
 }
 .task-compact-item:hover .compact-drag-rail {
   opacity: 0.64;
@@ -216,10 +220,6 @@ const compactStatus = computed<{ label: string; tone: string; icon: Component } 
   align-items: start;
   height: 26px;
   overflow: hidden;
-}
-.compact-header :deep(.n-tooltip-trigger) {
-  min-width: 0;
-  max-width: 100%;
 }
 .compact-name {
   min-width: 0;

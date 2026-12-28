@@ -5,7 +5,6 @@ import { useI18n } from 'vue-i18n'
 import { TASK_STATUS } from '@shared/constants'
 import { NIcon } from 'naive-ui'
 import LinearProgress from '@/components/common/LinearProgress.vue'
-import MTooltip from '@/components/common/MTooltip.vue'
 import {
   ArrowUpOutline,
   ArrowDownOutline,
@@ -137,16 +136,11 @@ const contentDraggable = computed(
     <TaskDragHandle class="task-drag-rail" />
     <div class="task-body" :draggable="contentDraggable" @dragstart="dragTaskContent(task, $event)">
       <div class="task-header">
-        <MTooltip placement="bottom-start">
-          <template #trigger>
-            <div class="task-name">
-              <TaskTextTransition :value="taskFullName">
-                <span class="technical-text-wrap">{{ taskFullName }}</span>
-              </TaskTextTransition>
-            </div>
-          </template>
-          {{ taskFullName }}
-        </MTooltip>
+        <div class="task-name" :data-tooltip="taskFullName" data-tooltip-placement="bottom-start">
+          <TaskTextTransition :value="taskFullName">
+            <span class="technical-text-wrap">{{ taskFullName }}</span>
+          </TaskTextTransition>
+        </div>
         <TaskItemActions
           :task="task"
           :file-missing="fileMissing"
@@ -183,7 +177,13 @@ const contentDraggable = computed(
         </div>
       </div>
       <div class="task-progress">
-        <LinearProgress v-if="!indeterminate" :percentage="percent" :color="progressColor" :height="6" />
+        <LinearProgress
+          v-if="!indeterminate"
+          :percentage="percent"
+          :color="progressColor"
+          :height="6"
+          :active="isActive && !isSharing"
+        />
         <div class="task-progress-info">
           <div class="progress-left" :class="{ 'info-hidden': !hasSizeInfo }">
             <span>{{ indeterminate ? '' : `${percent}% · ` }}{{ completedSize }} / {{ totalSize }}</span>
@@ -230,9 +230,10 @@ const contentDraggable = computed(
   border-left: 3px solid var(--m3-outline-variant);
   border-radius: var(--radius-sm);
   overflow: hidden;
+  contain: layout style paint;
   transition: border-color 0.2s cubic-bezier(0.2, 0, 0, 1);
 }
-/* Gradient overlay — always present, hidden by default */
+/* Gradient overlay — skipped when hidden, smoothly transitions in/out */
 .task-item::before {
   content: '';
   position: absolute;
@@ -240,8 +241,11 @@ const contentDraggable = computed(
   border-radius: inherit;
   background: linear-gradient(90deg, color-mix(in srgb, var(--m3-success) 6%, transparent) 0%, transparent 40%);
   opacity: 0;
+  visibility: hidden;
   pointer-events: none;
-  transition: opacity var(--task-motion-state) var(--task-motion-ease);
+  transition:
+    opacity var(--task-motion-state) var(--task-motion-ease),
+    visibility 0s linear var(--task-motion-state);
 }
 /* ── Seeding state (static) ────────────────────────────────────────── */
 .task-item.is-sharing {
@@ -249,6 +253,10 @@ const contentDraggable = computed(
 }
 .task-item.is-sharing::before {
   opacity: 1;
+  visibility: visible;
+  transition:
+    opacity var(--task-motion-state) var(--task-motion-ease),
+    visibility 0s;
 }
 .task-item:hover .task-drag-rail {
   opacity: 0.64;
@@ -269,10 +277,6 @@ const contentDraggable = computed(
   grid-template-columns: minmax(0, 1fr) auto;
   column-gap: 20px;
   align-items: start;
-}
-.task-header :deep(.n-tooltip-trigger) {
-  min-width: 0;
-  max-width: 100%;
 }
 .task-name {
   color: var(--m3-on-surface-variant);
