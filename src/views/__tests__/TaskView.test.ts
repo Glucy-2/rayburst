@@ -80,7 +80,10 @@ vi.mock('@/components/task/TaskList.vue', () => ({
 }))
 
 vi.mock('@/components/task/TaskDetail.vue', () => ({
-  default: { template: '<div class="task-detail-stub" />' },
+  default: {
+    props: ['show'],
+    template: '<div class="task-detail-stub" :data-show="String(Boolean(show))" />',
+  },
 }))
 
 import TaskView from '../TaskView.vue'
@@ -148,6 +151,30 @@ describe('TaskView', () => {
     taskStore.isCurrentListEmpty = false
     await flushPromises()
     expect(wrapper.find('.empty-brand').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('lazy-mounts TaskDetail on first open and resets scroll position on in-place scope switches', async () => {
+    taskStore.taskDetailVisible = false
+    const wrapper = mount(TaskView, { props: { status: 'all' } })
+
+    expect(wrapper.find('.task-detail-stub').exists()).toBe(false)
+
+    const panelContent = wrapper.get('.panel-content').element as HTMLElement
+    panelContent.scrollTop = 320
+    await wrapper.setProps({ status: 'completed' })
+    expect(panelContent.scrollTop).toBe(0)
+    expect(changeCurrentListMock).toHaveBeenLastCalledWith('completed')
+
+    taskStore.taskDetailVisible = true
+    await flushPromises()
+    expect(wrapper.find('.task-detail-stub').exists()).toBe(true)
+    expect(wrapper.get('.task-detail-stub').attributes('data-show')).toBe('true')
+
+    taskStore.taskDetailVisible = false
+    await flushPromises()
+    expect(wrapper.find('.task-detail-stub').exists()).toBe(true)
+    expect(wrapper.get('.task-detail-stub').attributes('data-show')).toBe('false')
     wrapper.unmount()
   })
 })

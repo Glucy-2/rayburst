@@ -841,9 +841,9 @@ onUnmounted(() => {
       </Transition>
     </header>
     <main class="content">
-      <router-view v-slot="{ Component, route: viewRoute }">
+      <router-view v-slot="{ Component }">
         <Transition name="fade" mode="out-in" appear>
-          <component :is="Component" :key="isTaskPage ? viewRoute.path : 'preferences'" />
+          <component :is="Component" :key="isTaskPage ? 'tasks' : 'preferences'" />
         </Transition>
       </router-view>
     </main>
